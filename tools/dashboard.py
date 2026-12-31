@@ -105,6 +105,7 @@ class Router:
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
+    timeout=8
 
     def send_data(self,data,content='application/json',code=200):
         self.send_response(code)
@@ -126,15 +127,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         h=self.headers
-        if (h.get('Host')!=self.server.authority or h.get('Origin')!='http://'+self.server.authority or
-            not secrets.compare_digest(h.get('X-QC-Token','').encode(),self.server.token.encode())):
-            return self.send_error(403)
         try:
             n=int(h['Content-Length'])
             if not 0<=n<=0x77000+76: raise ValueError('Too large')
             body=self.rfile.read(n)
+            if len(body)!=n: raise ValueError('Incomplete body')
+        except (ValueError,TypeError):
+            return self.send_error(400)
+        if (h.get('Host')!=self.server.authority or h.get('Origin')!='http://'+self.server.authority or
+            not secrets.compare_digest(h.get('X-QC-Token','').encode(),self.server.token.encode())):
+            return self.send_error(403)
+        try:
             r=self.server.router
+            if self.path=='/login':
+                if not secrets.compare_digest(body,self.server.code.encode()):
+                    return self.send_data(b'{"error":"Check the session code in the terminal."}',code=403)
+                return self.send_data(json.dumps({'session':self.server.session}).encode())
+            if not secrets.compare_digest(h.get('X-QC-Session','').encode(),self.server.session.encode()):
+                return self.send_data(b'{"error":"Start a new session."}',code=403)
             if self.path=='/recovery':
+                if not secrets.compare_digest(body,r.info['setup_password'].encode()):
+                    return self.send_data(b'{"error":"The setup password is required."}',code=403)
                 result=r.info
             elif self.path in ('/check','/install'):
                 result=r.upload(h['Target'],body,h['Digest-Hex'],self.path=='/install')
@@ -152,6 +165,8 @@ def create(router,port):
     server.router=router
     server.authority='127.0.0.1:'+str(server.server_port)
     server.token=secrets.token_hex(24)
+    server.code=secrets.token_hex(8)
+    server.session=secrets.token_hex(32)
     return server
 
 
@@ -170,4 +185,5 @@ if __name__=='__main__':
         mqtt=(a.broker,a.topic,a.user,getpass.getpass('MQTT password: ') if a.user else None)
     with create(Router(a.host,a.recovery,mqtt),a.port) as http:
         print('http://'+http.authority,flush=True)
+        print('Private session code (enter in your browser):',http.code,flush=True)
         http.serve_forever()

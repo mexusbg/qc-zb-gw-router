@@ -12,7 +12,8 @@ dt,p{color:#486565}button,input,select{font:inherit;border:1px solid #bdd0ca;pad
 input,select{width:100%}button{background:#086a58;color:white;cursor:pointer;border-color:transparent}button.alt{background:#e2f0ec;color:#095744}button.warn{background:#953c2d}button:disabled{opacity:.5;cursor:default}
 output{display:block;color:#83321f;overflow-wrap:anywhere}#stamp{font-size:14px;color:#426260}label{display:block;margin-top:8px}details{margin-top:12px}
 </style><main><header><small>QC-GW-01 &nbsp; / &nbsp; LOCAL MANAGEMENT</small>
-<h1>Zigbee router</h1><div id="stamp">Connecting…</div><output id="message" aria-live="polite"></output></header>
+<h1>Zigbee router</h1><div id="stamp">Enter the private session code shown in your terminal.</div><output id="message" aria-live="polite"></output></header>
+<div id="signin"><label>Session code<input id="code" type="password" autocomplete="off"></label><button id="login">Connect</button></div><div id="console" hidden>
 <section class="grid"><article><h2>Wi-Fi · WRG1</h2><dl id="wifi"></dl>
 <button id="lamps">Test LEDs</button> <button class="alt" id="toggle">Mute LEDs</button>
 </article><article><h2>Mesh · TYZS3</h2><dl id="radio"></dl>
@@ -30,12 +31,12 @@ output{display:block;color:#83321f;overflow-wrap:anywhere}#stamp{font-size:14px;
 <p>To learn S1, click Learn, wait two seconds, then press and release the button three times. Hold each press for about half a second. Only confirm a consistent result. Once enabled, hold for 10–19 seconds and release to clear Wi-Fi settings.</p>
 <div id="pin"></div><button id="learn">Learn S1</button> <button class="alt" id="confirmPin" disabled>Enable S1</button> <button class="alt" id="disablePin">Disable S1</button>
 <p>Reset clears Wi-Fi and the maintenance address. It keeps OTA keys and Zigbee pairing. Use your recovery file to reconnect.</p>
-<button id="reset" class="warn">Reset Wi-Fi</button></details></main>
+<button id="reset" class="warn">Reset Wi-Fi</button></details></div></main>
 <script nonce="@TOKEN@">
 const el=id=>document.getElementById(id);
-let busy=false,state,checked=false;
+let busy=false,state,checked=false,session='';
 async function post(path,data={},headers={}){
- const res=await fetch('/'+path,{method:'POST',headers:{'X-QC-Token':'@TOKEN@',...headers},body:data instanceof File?data:JSON.stringify(data)});
+ const res=await fetch('/'+path,{method:'POST',headers:{'X-QC-Token':'@TOKEN@','X-QC-Session':session,...headers},body:data instanceof File||typeof data==='string'?data:JSON.stringify(data)});
  const r=await res.json(); if(!res.ok)throw Error(r.error);return r;
 }
 function list(id,rows){
@@ -65,7 +66,7 @@ bind('lamps',()=>post('lamps'));bind('toggle',()=>post('led',{enable:state.bridg
 bind('setpower',()=>post('radio-setting',{field:'transmit_power',value:+el('power').value}));
 bind('statusled',()=>post('radio-setting',{field:'status_led',value:state.radio.led==='1'?'OFF':'ON'}));
 bind('learn',()=>post('learn'));bind('confirmPin',()=>post('confirm',{pin:+state.bridge.candidate}));bind('disablePin',()=>post('confirm',{pin:0}));
-bind('download',async()=>{const r=await post('recovery'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));a.download='recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return {message:'Keep the recovery file private.'}});
+bind('download',async()=>{const pw=prompt('Enter the original setup network password to confirm');if(!pw)return {message:'Cancelled.'};const r=await post('recovery',pw),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));a.download='recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return {message:'Keep the recovery file private.'}});
 bind('save',async()=>{if(!confirm('Restart with these Wi-Fi settings?'))return {message:'Cancelled.'}; const data={ssid:el('ssid').value,pw:el('pw').value,ip:el('ip').value};el('pw').value='';return post('wifi',data)});
 bind('reset',()=>prompt('Type SETUP to clear the Wi-Fi settings')==='SETUP'?post('setup',{confirm:'SETUP'}):{message:'Cancelled.'});
 for(const k of ['file','digest','target'])el(k).oninput=()=>{checked=false;el('install').disabled=true};
@@ -79,5 +80,7 @@ async function upload(apply){
  return d
 }
 bind('check',()=>upload(false));bind('install',()=>upload(true));
-const refresh=()=>run(()=>post('status'),true);refresh();setInterval(refresh,5000);
+bind('login',async()=>{const code=el('code').value.trim();el('code').value='';session=(await post('login',code)).session;el('signin').hidden=true;el('console').hidden=false;return post('status')});
+el('code').onkeydown=e=>{if(e.key==='Enter')el('login').click()};
+setInterval(()=>{if(session)run(()=>post('status'),true)},5000);
 </script></html>
