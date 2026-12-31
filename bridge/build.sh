@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WRG1 q3. Invoke through build-q3.sh only.
+# WRG1 q4 public templates.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
@@ -13,20 +13,16 @@ output=$(realpath -m -- "$2")
 commit=c71711fba88e800a697501d0ab626d0f6d6881d8   # parasite85/rtl_firmware, "Changes for Main CPU module"
 project=project/realtek_ameba1_va0_example
 example=component/common/example/socket_tcp_trx
-[[ -s $output/q2.key && -d $QCGW_MBEDTLS/library && -n $QCGW_WIFI_SSID && -n $QCGW_WIFI_PASSWORD && -n $QCGW_CLIENT_IP ]] || exit 2
-name="QC-ZB-GW-WRG1-q3-wifi"
+name="QC-ZB-GW-WRG1-q4"
 work=$(mktemp -d)
 trap '[[ ${QCGW_KEEP:-0} == 1 ]] || rm -rf -- "$work"' EXIT
 tree="$work/rtl_firmware"
 git clone --quiet --shared --no-checkout "$sdk" "$tree"
 git -C "$tree" checkout --quiet --detach "$commit"
 
-echo '#define QCGW_HAS_WIFI 1' > "$tree/$example/qcgw-board.h"
-python3 -c 'import json, os, sys
-with open(sys.argv[1], "w") as header:
-    for name in ("QCGW_WIFI_SSID", "QCGW_WIFI_PASSWORD"):
-        header.write("#define %s %s\n" % (name, json.dumps(os.environ[name]).replace("?", "\\077")))' "$tree/$example/qcgw-wifi.h"
-
+touch "$tree/$example/qcgw-board.h"
+cp "$here/src/"{settings,onboard,s1}.h "$tree/$example/"
+python3 -c 'import json,sys; print("static const char setup_page[]="+json.dumps(open(sys.argv[1]).read())+";")' "$here/src/setup.html" > "$tree/$example/setup-page.h"
 # lwIP 1.4.1 ships with send timeouts off; the bridge bounds every send().
 lwipopts="$tree/component/common/api/network/include/lwipopts.h"
 grep -q '^#define LWIP_TCP_KEEPALIVE[[:space:]]*1' "$lwipopts"
@@ -53,7 +49,7 @@ done
 
 install -m 0644 "$here/src/q2.c" "$tree/$example/example_socket_tcp_trx_1.c"
 cp "$here/src/q2-image.h" "$tree/$example/"
-python3 "$here/key-header.py" "$output/q2.key" > "$tree/$example/q2-private.h"
+
 cp -R "$QCGW_MBEDTLS/include/mbedtls" "$tree/$example/"
 printf '%s\n' '#define MBEDTLS_CHACHA20_C' '#define MBEDTLS_POLY1305_C' '#define MBEDTLS_CHACHAPOLY_C' > "$tree/$example/mbedtls/mbedtls_config.h"
 cp "$QCGW_MBEDTLS/library/"*.h "$tree/$example/"
@@ -72,7 +68,7 @@ if grep -Eq ' [Tt] (accept_task|session_task|status_task)$' "$nmap"; then exit 1
 [[ $(stat -c %s "$bin/ram_all.bin") -le $((0x7f000)) ]] || { echo "Image reaches Wi-Fi profile" >&2; exit 1; }
 grep -E " (image|__sdram_bss_start__|__sdram_bss_end__)$" "$nmap"
 grep -Eq '^30[0-9a-f]{6} [bB] image$' "$nmap" || { echo "staging buffer outside SDRAM"; exit 1; }
-[[ -z ${QCGW_WIFI_SSID:-} ]] || symbols+=(wifi_task)
+symbols+=(wifi_task)
 for symbol in "${symbols[@]}"; do
     grep -Eq " [Tt] $symbol\$" "$nmap" || { echo "Missing $symbol in the bridge build" >&2; exit 1; }
 done

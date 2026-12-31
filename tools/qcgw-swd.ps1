@@ -96,7 +96,7 @@ function Get-WrgIdentity {
     if ((Get-Content -LiteralPath "$path.sha256" -ErrorAction Stop).Split(' ')[0] -ne (Get-Sha256 $path)) { throw 'Invalid WRG1 backup checksum' }
     $data = [IO.File]::ReadAllBytes($path)
     if ($data.Length -ne 0x400000 -or [BitConverter]::ToUInt32($data,0x9000) -ne 0x177000) { throw 'Unsupported WRG1 flash layout' }
-    if (@($data[0x176000..0x176fff] -ne 255).Count -ne 0) { throw 'Expected a stock backup with a blank counter page' }
+    if (@($data[0x174000..0x176fff] -ne 255).Count -ne 0) { throw 'Expected a stock backup with blank configuration and counter pages' }
     $mac = $data[0xa2e1..0xa2e6]
     if (($mac[0] -band 1) -or ($mac -join '') -eq '000000') { throw 'Invalid backup MAC' }
     '{' + ($mac -join ' ') + '}'
@@ -136,7 +136,15 @@ switch ($Action) {
         $identity = Get-WrgIdentity
         if (-not $ForgetWifi) { throw 'Supply -ForgetWifi to clear the stock Wi-Fi profile' }
         $bytes = [IO.File]::ReadAllBytes((Assert-Listed $Image))
-        if (-not [Text.Encoding]::ASCII.GetString($bytes).Contains('QC-WRG1-managed-v1')) { throw 'Expected managed bridge' }
+        $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+        if (-not $ascii.Contains('QC-WRG1-config-v1')) { throw 'Expected a q4 bridge' }
+        $offset = $ascii.LastIndexOf('QC4-SEED-v1', [StringComparison]::Ordinal)
+        if ($offset -lt 0 -or $offset + 140 -gt $bytes.Length -or
+            $ascii.Substring($offset+80,24) -cnotmatch '^[a-f0-9]{24}$' -or
+            $ascii.Substring($offset+105,24) -cnotmatch '^[a-f0-9]{24}$' -or
+            [BitConverter]::ToUInt32($bytes,$offset+132) -ne 0) {
+            throw 'Run python tools/provision.py and select the private wired image'
+        }
         Assert-BridgeImage $bytes $Image
         $temp = New-Scratch
         $head = Join-Path $temp 'head.bin'

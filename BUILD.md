@@ -2,27 +2,19 @@
 
 Use Linux x86-64 or Ubuntu 22.04 on WSL2 for the builds. Start in the kit directory. The Windows SWD helper can access the same directory through the Windows filesystem. Keep this folder outside automatic cloud sync. Review [distribution terms](TERMS.md) and the vendor licenses before downloading SDKs.
 
-## WRG1 q3 · required per device
+## WRG1 q4 · optional with the release kit
 
-Install Git, Bash, Python 3 and a trusted local Docker engine with Linux container support. The Ameba1 compiler runs as an i386 process inside an amd64 Ubuntu container. For WSL, enable Docker integration for the distribution. Network access is needed during preparation.
+The [release kit](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q4-r5) includes prebuilt templates. Run `python tools/provision.py` to prepare an individual hub. See [Q4.md](Q4.md) for existing q3 devices. No SDK or compiler is needed for either path.
+
+For development use Git, Bash, Python 3 and a trusted local Linux Docker engine on x86-64. The SDK compiler uses the i386 runtime in the Ubuntu container. Use a clean folder and network access for the first command. Compilation runs offline.
 
 ~~~bash
 bash bridge/prepare.sh
-bash bridge/build-q3.sh --provision
+bash bridge/build-q4.sh
+python3 tools/provision.py
 ~~~
 
-Preparation uses `$HOME/qc-zb-gw-build` by default. To change it, export `QCGW_SDK_ROOT` to an absolute path for both commands. Inputs are the [Realtek SDK fork](https://github.com/parasite85/rtl_firmware) at c71711fba88e800a697501d0ab626d0f6d6881d8 and the Mbed TLS subtree from [Gecko SDK v4.5.1](https://github.com/SiliconLabs/gecko_sdk/tree/v4.5.1). The actual compilation runs in a container without networking.
-
-At the prompts, enter the **maintenance computer's** fixed IPv4 as the hub sees it, then a 2.4 GHz WPA2 AES SSID and passphrase. Use printable ASCII, 1–32 bytes for SSID and 8–63 for the password. Prefer an isolated IoT network. Docker administrators can inspect the environment of running containers. Only use a trusted computer and engine.
-
-| Output in `private/q3/` | Use |
-|---|---|
-| `QC-ZB-GW-WRG1-q3-wifi-ram_all.bin` | Initial SWD install using the split-image helper |
-| `QC-ZB-GW-WRG1-q3-wifi-ota.bin` | Subsequent private bridge OTA |
-| `q2.key` | Two random 32-byte keys, named for the management protocol |
-| `SHA256SUMS` | File checks for this build |
-
-**Never share these outputs.** Both binaries contain credentials and keys. Back up the key securely. The script reuses it on later builds. Losing it requires wired recovery. Never clone keys to another device or roll back the boot counter with the same keys. Do not write ram_all.bin directly with a generic programmer. It spans factory data that the helper deliberately skips.
+Preparation uses `$HOME/qc-zb-gw-build` by default. Override with `QCGW_SDK_ROOT`. The bridge uses [rtl_firmware](https://github.com/parasite85/rtl_firmware) at c71711fba88e800a697501d0ab626d0f6d6881d8 and the Mbed TLS subtree from Gecko SDK v4.5.1. Templates and SHA256SUMS go in artifacts/q4. The setup tool only changes a 140-byte provisioning record plus the OTA checksum. It uses cryptographically random device keys and an AP password for new devices. Personalized output in private/q4 must remain private.
 
 ## TYZS3 r5 · optional with the release kit
 

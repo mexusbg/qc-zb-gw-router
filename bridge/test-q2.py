@@ -9,14 +9,14 @@ base = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(base/'tools'))
 import qcgw
 
-out = base/'private/q3'
+out = Path(sys.argv[1]).parent/'test-unit'
 keys = (out/'q2.key').read_bytes()
-provisioned = out/'QC-ZB-GW-WRG1-q3-wifi-ota.bin'
-bridge = qcgw.checked_image('bridge', provisioned if provisioned.exists() else out/'QC-ZB-GW-WRG1-q3-ota.bin', keys)
+provisioned = out/'QC-ZB-GW-WRG1-q4-ota.bin'
+bridge = qcgw.checked_image('bridge',provisioned,keys)
 radio = qcgw.checked_image('radio', next((base/'artifacts/router-r5').glob('*.gbl')), keys)
 with ExitStack() as stack:
-    pairs = [tuple(stack.enter_context(s) for s in socket.socketpair()) for _ in range(13)]
-    child = stack.enter_context(subprocess.Popen([sys.argv[1]],stdin=subprocess.PIPE,
+    pairs = [tuple(stack.enter_context(s) for s in socket.socketpair()) for _ in range(17)]
+    child = stack.enter_context(subprocess.Popen([sys.argv[1],str(provisioned)],stdin=subprocess.PIPE,
         pass_fds=[b.fileno() for a,b in pairs],text=True))
     def control(i):
         print(i, file=child.stdin,flush=True)
@@ -37,6 +37,10 @@ with ExitStack() as stack:
         else: raise AssertionError('wrong key accepted')
         assert 'fresh=1 QCR3 joined=1' in run(1)
         assert 'auth_errors=1' in run(2)
+        assert 'lamps=0' in run(7,b'\0')
+        assert 'lamps=1' in run(7,b'\1')
+        reject(5,b'0.0.0.0\nwrong\nshort')
+        reject(6,b'wrong')
         reject(3,radio)
         reject(4,bridge)
         reject(4,radio[:-1])

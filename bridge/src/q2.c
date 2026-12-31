@@ -1,4 +1,4 @@
-/* Router bridge q3, compatible with q2 management and r3 telemetry. */
+/* Router bridge q4, compatible with q2 management and r3 telemetry. */
 #include <stdint.h>
 #ifndef Q2_TEST
 #include "FreeRTOS.h"
@@ -18,7 +18,7 @@
 #endif
 #include "mbedtls/chachapoly.h"
 #include "qcgw-board.h"
-#include "q2-private.h"
+
 #include "q2-image.h"
 
 /* DRAM_C prefixes .bss.* with .sdram at objcopy time. A second prefix
@@ -37,6 +37,8 @@ static gpio_t wifi_led, mesh_led;
 static uint8_t image[IMAGE_MAX+4], verify[4096], rx[RING];
 static volatile unsigned head,tail,drops,updating,service_tick;
 static unsigned boot,requests,bad,good,wifi_drops;
+static volatile unsigned led_mask, setup_active;
+#include "s1.h"
 static volatile unsigned test_ticks,radio_seen,radio_tick;
 static char telemetry[256];
 static char result[48]="none";
@@ -93,7 +95,12 @@ static void health_task(void *arg)
     watchdog_start();
     for(;;){
         if(!updating)listen_radio();
-        int online=dhcp_supplied_address(&xnetif[0]) && wifi_is_connected_to_ap()==RTW_SUCCESS;
+        if(learn_ticks||enabled_pin){
+            uint32_t ports[3];
+            for(unsigned i=0;i<3;i++)ports[i]=*(volatile uint32_t*)(0x40001050u+4*i);
+            sample_button(ports);
+        }
+        int online=!setup_active && dhcp_supplied_address(&xnetif[0]) && wifi_is_connected_to_ap()==RTW_SUCCESS;
         if(wifi_up&&!online)wifi_drops++;
         wifi_up=online;
         if(!online)rssi=0;
@@ -114,7 +121,7 @@ static void health_task(void *arg)
         int a=online || phase%20<2;
         int b=fresh() ? (strstr(telemetry,"joined=1")!=NULL) : phase%30<1;
         if(fresh() && strstr(telemetry,"joined=0"))b=phase%10<5;
-        if(strstr(telemetry," led=0 "))a=b=0;
+        if(led_mask||strstr(telemetry," led=0 "))a=b=0;
         if(updating || (fresh() && strstr(telemetry,"identify=1"))){
             a=phase%4<2; b=!a;
         }
@@ -136,6 +143,7 @@ static unsigned read32(unsigned off)
     flash_read_word(&spi,off,&v);
     return v;
 }
+#include "settings.h"
 static int valid_at(unsigned off)
 {
     return read32(off+8)==VALID && read32(off+12)==SUFFIX;
@@ -171,7 +179,7 @@ static unsigned reserve_epoch(void)
 }
 static int install_bridge(unsigned n)
 {
-    if(!bridge_image(image,n) || !contains(image,n,DEVICE_ID))return 0;
+    if(!bridge_image(image,n) || !compatible(image,n))return 0;
     unsigned old=current_slot(), dest=old==SLOT_A?SLOT_B:SLOT_A;
     if(!old)return 0;
     n-=4;
@@ -295,7 +303,7 @@ static int handle(int fd)
     int restart=0, ok=0;
     if(op==1 && !n)ok=1;
     if(op==2 && !n){test_ticks=20;ok=1;}
-    if(op==3){
+    if(op==3 && active.state!=TRIAL){
         updating=1;
         device_mutex_lock(RT_DEV_LOCK_FLASH);
         ok=restart=install_bridge(n);
@@ -309,6 +317,34 @@ static int handle(int fd)
         snprintf(result,sizeof(result),"%s stage=%s",ok?"radio_written":"radio_failed",radio_stage);
         updating=0;
     }
+    if(op==5){
+        Profile p={0};
+        if(parse_network(image,n,&p)){
+            device_mutex_lock(RT_DEV_LOCK_FLASH);
+            ok=restart=stage_profile(p);
+            device_mutex_unlock(RT_DEV_LOCK_FLASH);
+        }
+    }
+    if(op==6 && n==7 && !memcmp(image,"SETUP-4",7)){
+        device_mutex_lock(RT_DEV_LOCK_FLASH);
+        ok=restart=reset_wifi();
+        device_mutex_unlock(RT_DEV_LOCK_FLASH);
+    }
+    if(op==7 && n==1 && image[0]<=1){
+        led_mask=!image[0];ok=1;
+    }
+    if(op==10 && n==7 && !memcmp(image,"TEST-AP",7) && active.state==NORMAL){
+        ok=1;restart=2;
+    }
+    if(op==8 && n==0){candidate=0;learn_ticks=150;ok=1;}
+    if(op==9 && n==1 && !learn_ticks && (!image[0]||image[0]==candidate) && active.state==NORMAL){
+        Profile p=active;
+        p.id[27]=image[0];
+        device_mutex_lock(RT_DEV_LOCK_FLASH);
+        ok=save_profile(p);
+        device_mutex_unlock(RT_DEV_LOCK_FLASH);
+        if(ok){enabled_pin=image[0];candidate=0;}
+    }
     char line[256];
     taskENTER_CRITICAL();
     memcpy(line,telemetry,sizeof(line));
@@ -317,8 +353,8 @@ static int handle(int fd)
     unsigned slot=current_slot();
     device_mutex_unlock(RT_DEV_LOCK_FLASH);
     int len=snprintf((char*)image,768,
-        "%s QC-WRG1-managed-v1 build=q3 id=" DEVICE_ID " up=%u heap=%u slot=%u boot=%u rssi=%d wifi_drops=%u uart_drops=%u accepted=%u auth_errors=%u last=%s fresh=%d %s",
-        ok?"OK":"ERR",uptime(),(unsigned)xPortGetFreeHeapSize(),slot,boot,rssi,wifi_drops,drops,good,bad,result,fresh(),line);
+        "%s QC-WRG1-managed-v1 build=q4 id=%s profile=%u lamps=%u s1=%u learn=%u candidate=%u format=QC-WRG1-config-v1 up=%u heap=%u slot=%u boot=%u rssi=%d wifi_drops=%u uart_drops=%u accepted=%u auth_errors=%u last=%s fresh=%d %s",
+        ok?"OK":"ERR",self.id,active.state,!led_mask,enabled_pin,learn_ticks,candidate,uptime(),(unsigned)xPortGetFreeHeapSize(),slot,boot,rssi,wifi_drops,drops,good,bad,result,fresh(),line);
     mbedtls_chachapoly_init(&ctx);
     if(len>0 && len<768 && !mbedtls_chachapoly_setkey(&ctx,reply_key) &&
        !mbedtls_chachapoly_encrypt_and_tag(&ctx,len,header+8,aad,sizeof(aad),image,image,tag)){
@@ -355,56 +391,71 @@ static int open_listener(int port)
 }
 
 
-#if QCGW_HAS_WIFI
-#include "qcgw-wifi.h"
-
-/*
- * Join the built-in network when no saved profile has connected. wifi_connect()
- * hands a successful join to the fast-connect example, which stores it in flash
- * (0x7F000), so later boots reconnect on their own.
- */
-static void wifi_task(void *param)
-{
-    (void)param;
-    vTaskDelay(pdMS_TO_TICKS(20000));
-    for (;;) {
-        if (dhcp_supplied_address(&xnetif[0]) == 0 && wifi_is_connected_to_ap() != RTW_SUCCESS) {
-            printf("\n[QCGW] Joining the built-in Wi-Fi network\n");
-            int ret = wifi_connect((char *)QCGW_WIFI_SSID, RTW_SECURITY_WPA2_AES_PSK,
-                                   (char *)QCGW_WIFI_PASSWORD, strlen(QCGW_WIFI_SSID),
-                                   strlen(QCGW_WIFI_PASSWORD), -1, NULL);
-            if (ret == RTW_SUCCESS) {
-                LwIP_DHCP(0, DHCP_START);
-            } else {
-                printf("\n[QCGW] Wi-Fi join failed (%d)\n", ret);
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(60000));
-    }
-}
-#endif
-
-
+#include "onboard.h"
 static void service_task(void *arg)
 {
     alive();
+    self=provision;
     device_mutex_lock(RT_DEV_LOCK_FLASH);
-    boot=reserve_epoch();
+    boot=identity_ok(&self)?reserve_epoch():0;
+    int ready=boot && load_profile();
     device_mutex_unlock(RT_DEV_LOCK_FLASH);
-    if(!boot){
-        printf("\n[QC] maintenance disabled: slot/epoch check failed\n");
+    if(!ready){
         for(;;){alive();vTaskDelay(MS(1000));}
     }
-    int server=open_listener(9443);
+    enabled_pin=(uint8_t)active.id[27];
+    int ap=active.state==SETUP;
+    if(ap){
+        vTaskDelay(MS(5000));
+        if(!begin_ap()){vTaskDelete(NULL);return;}
+    } else {
+        xTaskCreate(wifi_task,"qc_wifi",1024,NULL,tskIDLE_PRIORITY+1,NULL);
+    }
+    int server=open_listener(ap?80:9443);
     if(server<0){vTaskDelete(NULL);return;}
     while(requests!=0xffffffffu){
         struct sockaddr_in addr;
         socklen_t size=sizeof(addr);
         alive();
+        if(reset_request){
+            device_mutex_lock(RT_DEV_LOCK_FLASH);
+            int saved=reset_wifi();
+            device_mutex_unlock(RT_DEV_LOCK_FLASH);
+            if(saved)ota_platform_reset();
+            reset_request=0;
+        }
+        if(active.state==TRIAL && (wifi_up || uptime()>105)){
+            device_mutex_lock(RT_DEV_LOCK_FLASH);
+            int success=wifi_up;
+            int saved=finish_trial(success);
+            device_mutex_unlock(RT_DEV_LOCK_FLASH);
+            if(!saved||!success)ota_platform_reset();
+        }
+        if(active.state==LEGACY && wifi_up && !trial_ready){
+            trial_ready=1;
+            device_mutex_lock(RT_DEV_LOCK_FLASH);
+            Profile p=active;
+            legacy_wifi(&p);
+            p.state=NORMAL;
+            if(p.ssid[0])save_profile(p);
+            device_mutex_unlock(RT_DEV_LOCK_FLASH);
+        }
+        if(active.state==LEGACY && !trial_ready && uptime()>135){
+            /* Initially missing SDK profile. Only allow the private AP. */
+            device_mutex_lock(RT_DEV_LOCK_FLASH);
+            Profile fallback={0};
+            int saved=save_profile(fallback);
+            device_mutex_unlock(RT_DEV_LOCK_FLASH);
+            if(saved)ota_platform_reset();
+        }
+        if(ap && uptime()>900){
+            close(server);dhcps_deinit();wifi_off();
+            for(;;){alive();vTaskDelay(MS(1000));}
+        }
         int fd=accept(server,(struct sockaddr*)&addr,&size);
         if(fd<0){vTaskDelay(1);continue;}
         /* Allow the maintenance computer only. */
-        if(addr.sin_addr.s_addr!=htonl(QCGW_CLIENT_IPV4)){
+        if(!ap && addr.sin_addr.s_addr!=htonl(active.client)){
             close(fd);
             vTaskDelay(MS(50));
             continue;
@@ -412,8 +463,18 @@ static void service_task(void *arg)
         int ms=4000;
         setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&ms,sizeof(ms));
         setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&ms,sizeof(ms));
-        int restart=handle(fd);
+        int restart=ap ? onboard(fd) : handle(fd);
         close(fd);
+        if(restart==2){
+            close(server);
+            vTaskDelay(MS(1200));
+            /* Temporary WPA2 beacon test only. No configuration listener.
+             * Never persist this mode. A watchdog reset also exits it. */
+            setup_active=1;
+            if(begin_ap()){
+                for(int i=0;i<60;i++){alive();vTaskDelay(MS(1000));}
+            }
+        }
         if(restart){vTaskDelay(MS(1000));ota_platform_reset();}
         vTaskDelay(MS(100));
     }
@@ -436,8 +497,5 @@ void example_socket_tcp_trx_1(void)
     alive();
     xTaskCreate(health_task,(const char*)"qc_health",768,NULL,tskIDLE_PRIORITY+5,NULL);
     xTaskCreate(service_task,(const char*)"qc_maint",2048,NULL,tskIDLE_PRIORITY+2,NULL);
-#if QCGW_HAS_WIFI
-    xTaskCreate(wifi_task,(const char*)"qc_wifi",1024,NULL,tskIDLE_PRIORITY+1,NULL);
-#endif
 }
 #endif

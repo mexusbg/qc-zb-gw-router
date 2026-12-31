@@ -11,7 +11,7 @@ import zlib
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 ROOT = Path(__file__).resolve().parents[1]
-KEY = ROOT / 'private/q3/q2.key'
+KEY = ROOT / 'private/q4/q2.key'
 OPS = {'status': 1, 'lamps': 2, 'bridge': 3, 'radio': 4}
 
 
@@ -24,19 +24,23 @@ def checked_image(kind, path, keys):
     digest = hashlib.sha256(b).hexdigest()
     if digest + '  ' + path.name not in (path.parent/'SHA256SUMS').read_text().splitlines():
         raise ValueError('Missing or mismatched SHA256SUMS entry')
+    return validate(kind,path.name,b,keys)
+
+
+def validate(kind,name,b,keys):
     if kind == 'radio':
-        if (not path.name.endswith('.gbl') or not 100 <= len(b) <= 0x77000+76
+        if (not name.endswith('.gbl') or not 100 <= len(b) <= 0x77000+76
                 or b[52:64] != struct.pack('<III', 0xfd0303fd, len(b)-72, 0)
                 or b'QCR3 joined=' not in b or b'TYZS3-router' not in b
                 or zlib.crc32(b) != 0x2144df1c):
             raise ValueError('Expected app-only router r3-compatible GBL')
     elif kind == 'bridge':
-        if (not path.name.endswith('-ota.bin') or not 64 <= len(b) <= 0x74004
+        if (not name.endswith('-ota.bin') or not 64 <= len(b) <= 0x74004
                 or b[8:16] != b'\xff'*8 or b'QC-WRG1-managed-v1' not in b
                 or hashlib.sha256(keys).hexdigest()[:24].encode() not in b
                 or keys[:32] not in b or keys[32:] not in b
                 or sum(b[:-4]) & 0xffffffff != int.from_bytes(b[-4:], 'little')):
-            raise ValueError('Expected this bridge’s matching private q3 OTA image')
+            raise ValueError('Expected this bridge’s personalized OTA image')
     else:
         raise ValueError('Unexpected file')
     return b

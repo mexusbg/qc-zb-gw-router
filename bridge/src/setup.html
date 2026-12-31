@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Set up QC-GW-01</title>
+<style>body{font:16px/1.5 system-ui;background:#edf3f1;color:#123238;margin:0}main{max-width:380px;margin:6vh auto;padding:24px}b{letter-spacing:2px;color:#08765e}h1{line-height:1.15}input,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:5px 0 15px;border:1px solid #9aada9;border-radius:8px}button{background:#086a58;color:white;font-weight:bold}button:disabled{opacity:.55}output{display:block}</style>
+<main><b>QC-GW-01 / SETUP</b><h1>Connect your router</h1>
+<p>Keep the recovery file from the flashing tool. Use it for future updates.</p>
+<form id="setup" autocomplete="off"><label>2.4 GHz Wi-Fi name<input id="ssid" required maxlength="32"></label><label>WPA2 password<input id="pw" type="password" minlength="8" maxlength="63" required></label>
+<label>Maintenance computer IPv4<input required id="addr" inputmode="decimal" placeholder="192.168.1.25"></label>
+<button>Save and restart</button></form><output id="result" role="status">Enter the computer's address on your home network. Reserve it in DHCP.</output></main>
+<script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();const q=s=>document.querySelector(s), b=q('button'), r=q('output'); b.disabled=true;
+try{const res=await fetch('/setup',{method:'POST',headers:{'X-QC-Setup':'1'},body:['#addr','#ssid','#pw'].map(k=>q(k).value).join('\n')});if(!res.ok)throw Error();q('form').hidden=true;r.textContent='Saved. Reconnect to home Wi-Fi and check the hub in DHCP. If joining fails, reconnect to setup after two minutes.'}
+catch{r.textContent='Save unconfirmed. Check the addresses and use printable ASCII. If the network closed, check DHCP.';b.disabled=false}}</script></html>

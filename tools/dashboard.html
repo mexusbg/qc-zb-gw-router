@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QC-GW-01 · Router</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#163637;font:16px/1.5 system-ui,sans-serif}
+main{width:min(920px,94%);margin:38px auto}h1{font-size:clamp(28px,5vw,44px);margin:4px 0;letter-spacing:-.04em}h2{font-size:20px;margin:0 0 16px}
+small{font-weight:700;letter-spacing:2px;color:#02735f}header,section{margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
+article,details{background:white;border:1px solid #d5e0dc;border-radius:16px;padding:20px}
+summary{font-weight:700;cursor:pointer}dl{display:grid;grid-template-columns:auto auto;gap:7px;margin:0 0 14px}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+dt,p{color:#486565}button,input,select{font:inherit;border:1px solid #bdd0ca;padding:9px 13px;border-radius:8px;max-width:100%;margin:6px 0}
+input,select{width:100%}button{background:#086a58;color:white;cursor:pointer;border-color:transparent}button.alt{background:#e2f0ec;color:#095744}button.warn{background:#953c2d}button:disabled{opacity:.5;cursor:default}
+output{display:block;color:#83321f;overflow-wrap:anywhere}#stamp{font-size:14px;color:#426260}label{display:block;margin-top:8px}details{margin-top:12px}
+</style><main><header><small>QC-GW-01 &nbsp; / &nbsp; LOCAL MANAGEMENT</small>
+<h1>Zigbee router</h1><div id="stamp">Connecting…</div><output id="message" aria-live="polite"></output></header>
+<section class="grid"><article><h2>Wi-Fi · WRG1</h2><dl id="wifi"></dl>
+<button id="lamps">Test LEDs</button> <button class="alt" id="toggle">Mute LEDs</button>
+</article><article><h2>Mesh · TYZS3</h2><dl id="radio"></dl>
+<div id="mqtt" hidden><label>Transmit power, dBm<input type="number" id="power" min="0" max="19" value="10"></label><button id="setpower">Set power</button> <button class="alt" id="statusled">Toggle status LEDs</button></div>
+<p id="z2m">Use Zigbee2MQTT for transmit power and persistent LED settings, or start the dashboard with a TLS broker.</p></article></section>
+<details><summary>Firmware updates</summary><p>Select the matching OTA file. Keep power connected. Verify the SHA-256 from the release before installing.</p>
+<select aria-label="Update target" id="target"><option value="bridge">WRG1 · OTA .bin</option><option value="radio">TYZS3 · application .gbl</option></select>
+<input type="file" id="file" aria-label="Firmware"><input id="digest" aria-label="SHA-256" placeholder="SHA-256 from SHA256SUMS">
+<button id="check" class="alt">Check file</button> <button id="install" disabled>Install update</button></details>
+<details><summary>Change Wi-Fi</summary><p>Use a 2.4 GHz WPA2 network. The router will reboot. Keep the existing maintenance address unless your computer is moving.</p>
+<label>Network name<input id="ssid" maxlength="32"></label><label>Wi-Fi password<input id="pw" type="password" maxlength="63" autocomplete="off"></label>
+<label>Maintenance computer IPv4<input id="ip"></label><button id="save">Save and restart</button></details>
+<details><summary>Recovery and reset button</summary><p>Store the recovery file privately. It contains the management keys and setup password.</p>
+<button id="download" class="alt">Download recovery file</button>
+<p>To learn S1, click Learn, wait two seconds, then press and release the button three times. Hold each press for about half a second. Only confirm a consistent result. Once enabled, hold for 10–19 seconds and release to clear Wi-Fi settings.</p>
+<div id="pin"></div><button id="learn">Learn S1</button> <button class="alt" id="confirmPin" disabled>Enable S1</button> <button class="alt" id="disablePin">Disable S1</button>
+<p>Reset clears Wi-Fi and the maintenance address. It keeps OTA keys and Zigbee pairing. Use your recovery file to reconnect.</p>
+<button id="reset" class="warn">Reset Wi-Fi</button></details></main>
+<script nonce="@TOKEN@">
+const el=id=>document.getElementById(id);
+let busy=false,state,checked=false;
+async function post(path,data={},headers={}){
+ const res=await fetch('/'+path,{method:'POST',headers:{'X-QC-Token':'@TOKEN@',...headers},body:data instanceof File?data:JSON.stringify(data)});
+ const r=await res.json(); if(!res.ok)throw Error(r.error);return r;
+}
+function list(id,rows){
+ const root=el(id);root.replaceChildren();
+ for(const [key,value] of Object.entries(rows)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=key;dd.textContent=value??'—';root.append(dt,dd)}
+}
+function draw(d){
+ if(!d.bridge)return;state=d;
+ const b=d.bridge,r=d.radio;
+ el('stamp').textContent=d.host+' · Updated '+new Date().toLocaleTimeString();
+ list('wifi',{Build:b.build,Signal:b.rssi+' dBm',Uptime:b.up+' s',Boot:b.boot,Slot:b.slot==='45056'?'A':'B','Wi-Fi drops':b.wifi_drops,'UART drops':b.uart_drops,'Free heap':b.heap+' B'});
+ list('radio',b.fresh==='1'?{Network:r.joined==='1'?'Joined':'Searching',Build:r.fw,Channel:r.ch,Power:r.dbm+' dBm',Neighbors:r.neighbors,Children:r.children,Uptime:r.up+' s','Watchdog warnings':r.warnings}:{Network:'No fresh telemetry'});
+ el('toggle').textContent=b.lamps==='1'?'Mute LEDs':'Unmute LEDs';
+ el('pin').textContent=+b.learn?'Learning…':+b.s1?'S1 enabled · '+b.s1:+b.candidate?'Detected input '+b.candidate:'S1 disabled';
+ el('confirmPin').disabled=!+b.candidate||+b.learn>0;
+ el('mqtt').hidden=!d.mqtt;el('z2m').hidden=d.mqtt;
+}
+async function run(work,quiet=false){
+ if(busy)return;busy=true;
+ if(!quiet)el('message').textContent='Working…';
+ try{const d=await work();draw(d);if(!quiet)el('message').textContent=d.message||'Confirmed.'}
+ catch(e){if(quiet)el('stamp').textContent='Disconnected · Last values may be stale';else el('message').textContent=e.message}
+ finally{busy=false}
+}
+const bind=(id,fn)=>el(id).onclick=()=>run(fn);
+bind('lamps',()=>post('lamps'));bind('toggle',()=>post('led',{enable:state.bridge.lamps!=='1'}));
+bind('setpower',()=>post('radio-setting',{field:'transmit_power',value:+el('power').value}));
+bind('statusled',()=>post('radio-setting',{field:'status_led',value:state.radio.led==='1'?'OFF':'ON'}));
+bind('learn',()=>post('learn'));bind('confirmPin',()=>post('confirm',{pin:+state.bridge.candidate}));bind('disablePin',()=>post('confirm',{pin:0}));
+bind('download',async()=>{const r=await post('recovery'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));a.download='recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return {message:'Keep the recovery file private.'}});
+bind('save',async()=>{if(!confirm('Restart with these Wi-Fi settings?'))return {message:'Cancelled.'}; const data={ssid:el('ssid').value,pw:el('pw').value,ip:el('ip').value};el('pw').value='';return post('wifi',data)});
+bind('reset',()=>prompt('Type SETUP to clear the Wi-Fi settings')==='SETUP'?post('setup',{confirm:'SETUP'}):{message:'Cancelled.'});
+for(const k of ['file','digest','target'])el(k).oninput=()=>{checked=false;el('install').disabled=true};
+async function upload(apply){
+ const f=el('file').files[0],target=el('target').value,digest=el('digest').value.trim();
+ if(!f||f.size>487500||!/^[a-f0-9]{64}$/i.test(digest))throw Error('Choose a firmware file and enter its SHA-256.');
+ if(apply&&(!checked||!confirm('Install '+target+' firmware now?')))return {message:'Cancelled.'};
+ el('install').disabled=true;checked=false;
+ const d=await post(apply?'install':'check',f,{Target:target,'Digest-Hex':digest});
+ if(!apply&&f===el('file').files[0]&&target===el('target').value&&digest===el('digest').value.trim()){checked=true;el('install').disabled=false}
+ return d
+}
+bind('check',()=>upload(false));bind('install',()=>upload(true));
+const refresh=()=>run(()=>post('status'),true);refresh();setInterval(refresh,5000);
+</script></html>

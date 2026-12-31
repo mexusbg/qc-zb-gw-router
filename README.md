@@ -2,22 +2,22 @@
 
 Turn a spare Tuya **QC-ZB-GW / QC-GW-01** into a mains-powered Zigbee 3.0 router. It joins an existing mesh and relays Zigbee traffic. The Wi-Fi module handles local diagnostics, the case LEDs and firmware updates for both chips. Zigbee traffic stays on the mesh. No Tuya account is needed after conversion.
 
-[Download q3 + r5](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q3-r5) · [Firmware build and test guide](BUILD.md) · [Distribution terms](TERMS.md)
+[Download q4 + r5](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q4-r5) · [Firmware build and test guide](BUILD.md) · [Distribution terms](TERMS.md)
 
 | Check before soldering | Supported hardware | Firmware |
 |---|---|---|
 | Main board | SIG-TO-WFI-WG01, dated 2020-10-23, USB-C | Both modules must match |
-| Blue left module | WRG1, RTL8711AM, 4 MiB SPI flash | q3, built privately with your own credentials |
+| Blue left module | WRG1, RTL8711AM, 4 MiB SPI flash | q4 universal image with first-boot Wi-Fi setup |
 | Black right module | TYZS3, EFR32MG13P732F512GM48, 512 KiB | EmberZNet 7.5.2-r5, wired app and Wi-Fi update |
 
 **Do not use these images on the G01Pro, WBRG1, ZS3L, ZTU or lookalike gateways.** See the [separate G01Pro coordinator project](https://github.com/mexusbg/g01pro-zigbee-conversion). Keep your existing coordinator running. Converting a gateway replaces its Tuya firmware and erases its old Zigbee network. Migrate any devices that depend on it first.
 
 ## 1. Prepare everything before opening the case
 
-1. Download the conversion kit ZIP from [Releases](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q3-r5). Verify its SHA-256 against the release checksum and read [TERMS.md](TERMS.md). Extract the ZIP to a private, local folder. The kit includes the TYZS3 application under `artifacts/router-r5/`. GitHub's automatic source archives require [building r5](BUILD.md) separately.
-2. Follow [BUILD.md](BUILD.md) to create the **WRG1 q3** images. The password, keys and permitted management computer address are specific to your network. Keep the entire `private/` directory and the stock backups secure. Use a separate working directory and keys per hub.
+1. Download the conversion kit ZIP from [Releases](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q4-r5). Verify its SHA-256 against the release checksum and read [TERMS.md](TERMS.md). Extract the ZIP to a private, local folder. The kit includes the TYZS3 application under `artifacts/router-r5/`. The q4 templates are under `artifacts/q4/`. GitHub's automatic source archives require [building both chips](BUILD.md) separately.
+2. **No compilation needed.** Install Python 3.10+ and run `python tools/provision.py` from the extracted kit. This personalizes the prebuilt firmware locally with random keys and a unique setup password. Keep `private/q4/recovery.json` offline and protected. Never upload the private directory or any personalized image. Use an empty working directory per device. If you already run q3, skip the wired steps and use the [migration guide](Q4.md).
 3. Have a 3.3 V logic SWD programmer (tested with a USB ST-LINK/V2 dongle), fine insulated wires, a multimeter and reliable USB-C power. Use Windows PowerShell 7 with [OpenOCD 0.12](https://github.com/xpack-dev-tools/openocd-xpack/releases) on PATH or set `$env:QCGW_OPENOCD` to the full path of openocd.exe. Keep its bundled scripts directory. Run all commands from the kit root.
-4. Install Python 3 and `python -m pip install cryptography` on your management computer. Give this computer a fixed IPv4 address or DHCP reservation. Restrict the hub's TCP 9443 to that source and block inbound Internet access. The hub needs no Internet access. The updater uses a keyed binary protocol, with no browser UI or remote shell.
+4. Install Python 3 and `python -m pip install cryptography` on your management computer. Give this computer a fixed IPv4 address or DHCP reservation. Restrict the hub's TCP 9443 to that source and block inbound Internet access. The hub needs no Internet access. The updater uses a keyed binary protocol. The [browser dashboard](Q4.md) runs on the maintenance computer.
 
 ## 2. Wire one module at a time
 
@@ -74,10 +74,12 @@ $z = Read-Host 'TYZS3 prefix, e.g. .\backups\tyzs3-YYYYMMDD-HHMMSS'
 Keep the programmer on **WRG1**. The script compares the chip MAC against the backup, checks the 0x177000 slot layout, retires an active stock secondary image, preserves system and RF data at 0x9000–0xAFFF and clears the previous fast-connect Wi-Fi profile.
 
 ~~~powershell
-.\tools\qcgw-swd.ps1 wrg1-flash -Backup $w -ForgetWifi -Image .\private\q3\QC-ZB-GW-WRG1-q3-wifi-ram_all.bin
+.\tools\qcgw-swd.ps1 wrg1-flash -Backup $w -ForgetWifi -Image .\private\q4\QC-ZB-GW-WRG1-q4-ram_all.bin
 ~~~
 
-Require successful verification. Disconnect both USB cables. Reconnect only the hub and look up its new DHCP lease. Enter the **hub** IP below. Run the client from the allowed maintenance computer. Before installing r5, only the q3 status needs to work.
+Require successful verification. Disconnect both USB cables. Connect only hub USB-C. From your phone join the WPA2 network named in `private/q4/recovery.json` using its setup_password. Keep using that network when the phone reports no Internet. Open **http://192.168.4.1/** and enter the home Wi-Fi name, password and maintenance computer IPv4 on the home network. Save. The setup page closes on restart. If joining fails, try setup again after two minutes. Setup times out after 15 minutes. A power cycle reopens it while unconfigured.
+
+Look up the new DHCP lease. Enter the **hub** IP below. Run the client from the allowed maintenance computer. Before installing r5, only the q4 status needs to work.
 
 ~~~powershell
 $hub = Read-Host 'Hub IPv4'
@@ -85,7 +87,7 @@ python tools/qcgw.py --host $hub status
 python tools/qcgw.py --host $hub lamps
 ~~~
 
-Expect `build=q3` and a nonzero boot count. If absent, check the DHCP lease, WPA2 credentials, source IPv4 as seen by the hub, local firewall and key. For Wi-Fi corrections, rebuild with the same key and repeat the wired q3 step. Never erase the boot counter at 0x176000 with the same keys.
+Expect `build=q4` and a nonzero boot count. If absent, check the DHCP lease, WPA2 credentials, source IPv4 as seen by the hub, local firewall and key. For later changes see [Wi-Fi and recovery](Q4.md). Never erase the boot counter at 0x176000 with the same keys.
 
 Disconnect both cables, move to **TYZS3**, reconnect. This step verifies the chip against its DEVINFO backup, erases the entire 512 KiB main flash including network settings and writes the router application at address zero. The separate bootloader stays intact.
 
@@ -119,16 +121,16 @@ Copy **only** [qc-router.cjs](zigbee2mqtt/qc-router.cjs) into `external_converte
 
 ## 7. Update either chip over local Wi-Fi
 
-For an already managed q3/r5 pair, keep stable power and update one chip at a time. Use a trusted release and verify its checksum first. The client checks each file against the SHA256SUMS in its directory. The following commands validate the files **offline**.
+For an already managed q4/r5 pair, keep stable power and update one chip at a time. Use a trusted release and verify its checksum first. The client checks each file against the SHA256SUMS in its directory. The following commands validate the files **offline**.
 
 ~~~powershell
 $radio = '.\artifacts\router-r5\QC-ZB-GW-TYZS3-router-7.5.2.gbl'
-$bridge = '.\private\q3\QC-ZB-GW-WRG1-q3-wifi-ota.bin'
+$bridge = '.\private\q4\QC-ZB-GW-WRG1-q4-ota.bin'
 python tools/qcgw.py --host $hub radio $radio
 python tools/qcgw.py --host $hub bridge $bridge
 ~~~
 
-Substitute the new version's filenames. Append `--apply` to **one** command to install. Check `status` after reboot before proceeding. The bridge sends the application-only GBL to the original Gecko loader via UART/XMODEM. Expect fresh telemetry, the new radio build and retained network membership. For WRG1, build locally with the original key, then verify the slot changed, boot count increased and management returned. Keep the programmer available. A lost connection mid-write can require wired recovery.
+Substitute the new version's filenames. Append `--apply` to **one** command to install. Check `status` after reboot before proceeding. The bridge sends the application-only GBL to the original Gecko loader via UART/XMODEM. Expect fresh telemetry, the new radio build and retained network membership. For WRG1, personalize the template with the original recovery.json or use the dashboard, then verify the slot changed, boot count increased and management returned. Keep the programmer available. A lost connection mid-write can require wired recovery.
 
 ## 8. Recovery
 
@@ -144,4 +146,4 @@ If a chip stops responding, first check power and wiring. Use its SWD installati
 
 The radio restore checks the original loader and writes it only if different. It leaves lock bits, user data and DEVINFO alone. WRG1 restore checks the factory pages and leaves them alone. A full WRG1 stock restore rolls back the management counter, so generate **new keys** in a clean kit before converting again.
 
-**Test coverage.** One matching hub was converted in stages using SWD and subsequently updated to q3 and r5 via Wi-Fi. Both WRG1 slot directions and retained Zigbee membership were observed. The public r5 application differs from the installed build only in six normalized SDK path strings. The GBL checksum was regenerated. The generalized SWD checks were tested with a mock programmer. Direct stock-to-q3/r5 installation and full stock restoration have not been tested end to end on a second unit.
+**Test coverage.** The wired conversion was originally done in stages. A q3 hub migrated over Wi-Fi to q4, kept its key and Wi-Fi, ran the temporary AP test and reconnected. Its r5 radio retained pairing and uptime. Hardware tests covered authenticated status and LED command readback. The setup HTTP handler, failed Wi-Fi rollback, OTA and S1 logic were tested in simulation. The phone-to-AP setup flow, S1 wiring, stock-to-q4 installation, persistent power control via the optional MQTT dashboard link and full stock recovery still need independent hardware testing. Treat this as a preview.
