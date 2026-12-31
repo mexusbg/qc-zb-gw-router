@@ -9,3 +9,5 @@ The build uses ZigbeeMinimal as a starting point. The project configuration, dia
 The separate [RTL8710 OpenOCD helper](https://github.com/sandeepmistry/rtl8710-openocd/tree/a764880fe093ea5ab16af62df046c1edae191a44) by Rebane retains its [GPLv2 license](tools/openocd/rtl8710.LICENSE). Its source and local changes are in tools/openocd. It runs on the programming computer and is separate from the router firmware.
 
 An independent hardware project. No affiliation with Tuya, Realtek, Silicon Labs or Zigbee2MQTT. Use at your own risk. No warranty. This is experimental firmware for hobby use. Do not rely on it for safety-critical applications.
+
+The WRG1 HTTPS server incorporates [BearSSL](https://bearssl.org/) under the MIT license. Keep its notice in BearSSL-LICENSE.txt with the binary kit.

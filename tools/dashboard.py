@@ -41,8 +41,8 @@ class Router:
             raise ValueError('Check the SHA-256 from the release manifest')
         if target == 'bridge':
             if provision.EMPTY in binary:
-                binary = provision.template(binary,self.identity,True)
-            if self.identity not in binary: raise ValueError('Different bridge identity')
+                binary = provision.template(binary,self.identity,True,self.info['web'])
+            if self.identity not in binary or provision.web_record(self.info['web']) not in binary: raise ValueError('Different bridge identity')
             name = 'update-ota.bin'
         elif target=='radio':
             name = 'update.gbl'
@@ -50,8 +50,8 @@ class Router:
         binary = qcgw.validate(target,name,binary,self.keys)
         if not apply: return {'message':'Image and checksum verified. No flash requested.'}
         before = self.call()
-        if before['bridge'].get('build')!='q4' or before['bridge'].get('profile')!='2':
-            raise ValueError('Wait for a stable q4 profile')
+        if before['bridge'].get('build')!='q5' or before['bridge'].get('profile')!='2':
+            raise ValueError('Wait for a stable q5 profile')
         if target=='radio' and before['radio'].get('loader')!='1':
             raise ValueError('Radio loader unavailable')
         self.call(qcgw.OPS[target],binary)
@@ -174,7 +174,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host',required=True)
     parser.add_argument('--port',type=int,default=8754)
-    parser.add_argument('--recovery',type=Path,default=provision.ROOT/'private/q4/recovery.json')
+    parser.add_argument('--recovery',type=Path,default=provision.ROOT/'private/q5/recovery.json')
     parser.add_argument('--broker',help='Optional MQTT TLS broker hostname')
     parser.add_argument('--topic',help='Full Zigbee2MQTT device topic')
     parser.add_argument('--user')

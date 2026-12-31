@@ -137,7 +137,12 @@ switch ($Action) {
         if (-not $ForgetWifi) { throw 'Supply -ForgetWifi to clear the stock Wi-Fi profile' }
         $bytes = [IO.File]::ReadAllBytes((Assert-Listed $Image))
         $ascii = [Text.Encoding]::ASCII.GetString($bytes)
-        if (-not $ascii.Contains('QC-WRG1-config-v1')) { throw 'Expected a q4 bridge' }
+        if (-not $ascii.Contains('QC-WRG1-config-v1')) { throw 'Expected a q5 bridge' }
+        $web = $ascii.LastIndexOf('QC5-HTTPS-v1', [StringComparison]::Ordinal)
+        if ($web -lt 0 -or $web + 760 -gt $bytes.Length -or
+            [BitConverter]::ToUInt32($bytes,$web+112) -notin (1..640)) {
+            throw 'Missing personalized HTTPS certificate'
+        }
         $offset = $ascii.LastIndexOf('QC4-SEED-v1', [StringComparison]::Ordinal)
         if ($offset -lt 0 -or $offset + 140 -gt $bytes.Length -or
             $ascii.Substring($offset+80,24) -cnotmatch '^[a-f0-9]{24}$' -or

@@ -1,23 +1,23 @@
 # QC-GW-01 Zigbee router conversion
 
-Turn a spare Tuya **QC-ZB-GW / QC-GW-01** into a mains-powered Zigbee 3.0 router. It joins an existing mesh and relays Zigbee traffic. The Wi-Fi module handles local diagnostics, the case LEDs and firmware updates for both chips. Zigbee traffic stays on the mesh. No Tuya account is needed after conversion.
+Turn a spare Tuya **QC-ZB-GW / QC-GW-01** into a mains-powered Zigbee 3.0 router. It joins an existing mesh and relays Zigbee traffic. The Wi-Fi module handles local diagnostics, the case LEDs and firmware updates for both chips. Zigbee traffic stays on the mesh. No Tuya account is needed after conversion. Manage the bridge directly from a phone on trusted Wi-Fi using [the built-in HTTPS dashboard](Q5.md#phone-dashboard).
 
-[Download q4 + r5](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q4-r5) · [Firmware build and test guide](BUILD.md) · [Distribution terms](TERMS.md)
+[Download q5 + r5](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q5-r5) · [Firmware build and test guide](BUILD.md) · [Distribution terms](TERMS.md)
 
 | Check before soldering | Supported hardware | Firmware |
 |---|---|---|
 | Main board | SIG-TO-WFI-WG01, dated 2020-10-23, USB-C | Both modules must match |
-| Blue left module | WRG1, RTL8711AM, 4 MiB SPI flash | q4 universal image with first-boot Wi-Fi setup |
+| Blue left module | WRG1, RTL8711AM, 4 MiB SPI flash | q5 universal image with first-boot Wi-Fi setup and HTTPS dashboard |
 | Black right module | TYZS3, EFR32MG13P732F512GM48, 512 KiB | EmberZNet 7.5.2-r5, wired app and Wi-Fi update |
 
 **Do not use these images on the G01Pro, WBRG1, ZS3L, ZTU or lookalike gateways.** See the [separate G01Pro coordinator project](https://github.com/mexusbg/g01pro-zigbee-conversion). Keep your existing coordinator running. Converting a gateway replaces its Tuya firmware and erases its old Zigbee network. Migrate any devices that depend on it first.
 
 ## 1. Prepare everything before opening the case
 
-1. Download the conversion kit ZIP from [Releases](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q4-r5). Verify its SHA-256 against the release checksum and read [TERMS.md](TERMS.md). Extract the ZIP to a private, local folder. The kit includes the TYZS3 application under `artifacts/router-r5/`. The q4 templates are under `artifacts/q4/`. GitHub's automatic source archives require [building both chips](BUILD.md) separately.
-2. **No compilation needed.** Install Python 3.10+ and run `python tools/provision.py` from the extracted kit. This personalizes the prebuilt firmware locally with random keys and a unique setup password. Keep `private/q4/recovery.json` offline and protected. Never upload the private directory or any personalized image. Use an empty working directory per device. If you already run q3, skip the wired steps and use the [migration guide](Q4.md).
+1. Download the conversion kit ZIP from [Releases](https://github.com/mexusbg/qc-zb-gw-router/releases/tag/q5-r5). Verify its SHA-256 against the release checksum and read [TERMS.md](TERMS.md). Extract the ZIP to a private, local folder. The kit includes the TYZS3 application under `artifacts/router-r5/`. The q5 templates are under `artifacts/q5/`. GitHub's automatic source archives require [building both chips](BUILD.md) separately.
+2. **No compilation needed.** Install Python 3.10+, run `python -m pip install cryptography` and then `python tools/provision.py` from the extracted kit. This personalizes the prebuilt firmware locally with random keys and a unique setup password. Keep `private/q5/recovery.json` offline and protected. Never upload the private directory or any personalized image. Use an empty working directory per device. If you already run q3 or q4, skip the wired steps and use the [migration guide](Q5.md).
 3. Have a 3.3 V logic SWD programmer (tested with a USB ST-LINK/V2 dongle), fine insulated wires, a multimeter and reliable USB-C power. Use Windows PowerShell 7 with [OpenOCD 0.12](https://github.com/xpack-dev-tools/openocd-xpack/releases) on PATH or set `$env:QCGW_OPENOCD` to the full path of openocd.exe. Keep its bundled scripts directory. Run all commands from the kit root.
-4. Install Python 3 and `python -m pip install cryptography` on your management computer. Give this computer a fixed IPv4 address or DHCP reservation. Restrict the hub's TCP 9443 to that source and block inbound Internet access. The hub needs no Internet access. The updater uses a keyed binary protocol. The [browser dashboard](Q4.md) runs on the maintenance computer.
+4. Install Python 3 and `python -m pip install cryptography` on your management computer. Give this computer a fixed IPv4 address or DHCP reservation. Restrict the hub's TCP 9443 to that source and block inbound Internet access. The hub needs no Internet access. The updater uses a keyed binary protocol. The [phone dashboard](Q5.md) runs on the WRG1 over HTTPS on TCP 443. Restrict it to trusted networks. Keep both ports off the Internet.
 
 ## 2. Wire one module at a time
 
@@ -74,12 +74,12 @@ $z = Read-Host 'TYZS3 prefix, e.g. .\backups\tyzs3-YYYYMMDD-HHMMSS'
 Keep the programmer on **WRG1**. The script compares the chip MAC against the backup, checks the 0x177000 slot layout, retires an active stock secondary image, preserves system and RF data at 0x9000–0xAFFF and clears the previous fast-connect Wi-Fi profile.
 
 ~~~powershell
-.\tools\qcgw-swd.ps1 wrg1-flash -Backup $w -ForgetWifi -Image .\private\q4\QC-ZB-GW-WRG1-q4-ram_all.bin
+.\tools\qcgw-swd.ps1 wrg1-flash -Backup $w -ForgetWifi -Image .\private\q5\QC-ZB-GW-WRG1-q5-ram_all.bin
 ~~~
 
-Require successful verification. Disconnect both USB cables. Connect only hub USB-C. From your phone join the WPA2 network named in `private/q4/recovery.json` using its setup_password. Keep using that network when the phone reports no Internet. Open **http://192.168.4.1/** and enter the home Wi-Fi name, password and maintenance computer IPv4 on the home network. Save. The setup page closes on restart. If joining fails, try setup again after two minutes. Setup times out after 15 minutes. A power cycle reopens it while unconfigured.
+Require successful verification. Disconnect both USB cables. Connect only hub USB-C. From your phone join the WPA2 network named in `private/q5/recovery.json` using its setup_password. Keep using that network when the phone reports no Internet. Open **http://192.168.4.1/** and enter the home Wi-Fi name, password and maintenance computer IPv4 on the home network. Save. The setup page closes on restart. If joining fails, try setup again after two minutes. Setup times out after 15 minutes. A power cycle reopens it while unconfigured.
 
-Look up the new DHCP lease. Enter the **hub** IP below. Run the client from the allowed maintenance computer. Before installing r5, only the q4 status needs to work.
+Look up the new DHCP lease. Enter the **hub** IP below. Run the client from the allowed maintenance computer. Before installing r5, only the q5 status needs to work.
 
 ~~~powershell
 $hub = Read-Host 'Hub IPv4'
@@ -87,7 +87,7 @@ python tools/qcgw.py --host $hub status
 python tools/qcgw.py --host $hub lamps
 ~~~
 
-Expect `build=q4` and a nonzero boot count. If absent, check the DHCP lease, WPA2 credentials, source IPv4 as seen by the hub, local firewall and key. For later changes see [Wi-Fi and recovery](Q4.md). Never erase the boot counter at 0x176000 with the same keys.
+Expect `build=q5` and a nonzero boot count. If absent, check the DHCP lease, WPA2 credentials, source IPv4 as seen by the hub, local firewall and key. For later changes see [Wi-Fi and recovery](Q5.md). Never erase the boot counter at 0x176000 with the same keys.
 
 Disconnect both cables, move to **TYZS3**, reconnect. This step verifies the chip against its DEVINFO backup, erases the entire 512 KiB main flash including network settings and writes the router application at address zero. The separate bootloader stays intact.
 
@@ -121,11 +121,11 @@ Copy **only** [qc-router.cjs](zigbee2mqtt/qc-router.cjs) into `external_converte
 
 ## 7. Update either chip over local Wi-Fi
 
-For an already managed q4/r5 pair, keep stable power and update one chip at a time. Use a trusted release and verify its checksum first. The client checks each file against the SHA256SUMS in its directory. The following commands validate the files **offline**.
+For an already managed q5/r5 pair, keep stable power and update one chip at a time. Use a trusted release and verify its checksum first. The client checks each file against the SHA256SUMS in its directory. The following commands validate the files **offline**.
 
 ~~~powershell
 $radio = '.\artifacts\router-r5\QC-ZB-GW-TYZS3-router-7.5.2.gbl'
-$bridge = '.\private\q4\QC-ZB-GW-WRG1-q4-ota.bin'
+$bridge = '.\private\q5\QC-ZB-GW-WRG1-q5-ota.bin'
 python tools/qcgw.py --host $hub radio $radio
 python tools/qcgw.py --host $hub bridge $bridge
 ~~~
@@ -146,4 +146,4 @@ If a chip stops responding, first check power and wiring. Use its SWD installati
 
 The radio restore checks the original loader and writes it only if different. It leaves lock bits, user data and DEVINFO alone. WRG1 restore checks the factory pages and leaves them alone. A full WRG1 stock restore rolls back the management counter, so generate **new keys** in a clean kit before converting again.
 
-**Test coverage.** The wired conversion was originally done in stages. A q3 hub migrated over Wi-Fi to q4, kept its key and Wi-Fi, ran the temporary AP test and reconnected. Its r5 radio retained pairing and uptime. Hardware tests covered authenticated status and LED command readback. The setup HTTP handler, failed Wi-Fi rollback, OTA and S1 logic were tested in simulation. The phone-to-AP setup flow, S1 wiring, stock-to-q4 installation, persistent power control via the optional MQTT dashboard link and full stock recovery still need independent hardware testing. Treat this as a preview.
+**Test coverage.** The wired conversion was originally done in stages. A q3 hub migrated to q4, then q5 over Wi-Fi. The WRG1 subsequently installed a q5 release template over its built-in HTTPS interface and retained its certificate, password and Wi-Fi. Its r5 radio retained pairing and uptime. Hardware tests covered certificate verification, authenticated status, negative authentication tests, LED command readback and both image checks. The mobile layout was tested at 360 px in a desktop browser. The management subnet could reach HTTPS by IP. The .local name did not resolve across subnets. The setup HTTP handler, failed Wi-Fi rollback, OTA and S1 logic were tested in simulation. An actual phone, physical LED feedback, phone-to-AP setup, HTTPS installation of a TYZS3 update, S1 wiring, stock-to-q5 installation, persistent power control via the optional MQTT dashboard link and full stock recovery still need independent hardware testing. Treat this as a preview.

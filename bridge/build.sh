@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WRG1 q4 public templates.
+# WRG1 q5 public templates.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
@@ -13,7 +13,7 @@ output=$(realpath -m -- "$2")
 commit=c71711fba88e800a697501d0ab626d0f6d6881d8   # parasite85/rtl_firmware, "Changes for Main CPU module"
 project=project/realtek_ameba1_va0_example
 example=component/common/example/socket_tcp_trx
-name="QC-ZB-GW-WRG1-q4"
+name="QC-ZB-GW-WRG1-q5"
 work=$(mktemp -d)
 trap '[[ ${QCGW_KEEP:-0} == 1 ]] || rm -rf -- "$work"' EXIT
 tree="$work/rtl_firmware"
@@ -58,13 +58,25 @@ for lib in chachapoly chacha20 poly1305 platform_util constant_time; do
     sed -i "/^DRAM_C += .*socket_tcp_trx_1.c$/a DRAM_C += ../../../$example/qc_$lib.c" "$mk"
 done
 sed -i "/^CFLAGS =$/a CFLAGS += -I../../../$example" "$mk"
+cp -R /bear/{inc,src} "$tree/$example/"
+cp "$here/src/"{web,mdns}.h "$tree/$example/"
+python3 -c 'import json,sys; print("static const char mobile_page[]="+json.dumps(open(sys.argv[1]).read())+";")' "$here/src/mobile.html" > "$tree/$example/mobile-page.h"
+sed -i "/^CFLAGS =$/a CFLAGS += -DINCLUDE_uxTaskGetStackHighWaterMark=1 -I../../../$example/inc -I../../../$example/src -fstack-usage" "$mk"
+for f in /bear/src/*/*.c; do
+    base=br_${f##*/}
+    cp "$f" "$tree/$example/$base"
+    echo "DRAM_C += ../../../$example/$base"
+done > "$work/bear.mk"
+sed -i "/^DRAM_C += .*socket_tcp_trx_1.c$/r $work/bear.mk" "$mk"
 make -C "$tree/$project/GCC-RELEASE" setup GDB_SERVER=openocd > "$work/setup.log" 2>&1 || { tail -n 30 "$work/setup.log" >&2; exit 1; }
-make -C "$tree/$project/GCC-RELEASE" > "$work/build.log" 2>&1 || { grep -iE 'error|undefined' "$work/build.log" | head -n 40 >&2; tail -n 20 "$work/build.log" >&2; exit 1; }
+make -C "$tree/$project/GCC-RELEASE" > "$work/build.log" 2>&1 || { grep -iE 'error:|undefined reference|multiple definition|failed|No rule|overflows' "$work/build.log" | head -n 40 >&2 || true; grep -vE "^(\.\./|cp |chmod |make\[)" "$work/build.log" | tail -n 20 | cut -c1-220; tail -n 6 "$work/build.log" | cut -c1-135 >&2; exit 1; }
 
 bin="$tree/$project/GCC-RELEASE/application/Debug/bin"
 nmap="$bin/application.nmap"
 symbols=(health_task service_task mbedtls_chachapoly_auth_decrypt mbedtls_chachapoly_encrypt_and_tag)
 if grep -Eq ' [Tt] (accept_task|session_task|status_task)$' "$nmap"; then exit 1; fi
+stat -c %s "$bin/ram_all.bin"
+find "$tree/$example" -name "*.su" -exec cat {} + | grep -E "ssl_|ecdsa_|i31_|service_task|example_socket_tcp_trx_1" | sort -k2nr | head -12 || true
 [[ $(stat -c %s "$bin/ram_all.bin") -le $((0x7f000)) ]] || { echo "Image reaches Wi-Fi profile" >&2; exit 1; }
 grep -E " (image|__sdram_bss_start__|__sdram_bss_end__)$" "$nmap"
 grep -Eq '^30[0-9a-f]{6} [bB] image$' "$nmap" || { echo "staging buffer outside SDRAM"; exit 1; }

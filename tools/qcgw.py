@@ -11,7 +11,7 @@ import zlib
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 ROOT = Path(__file__).resolve().parents[1]
-KEY = ROOT / 'private/q4/q2.key'
+KEY = ROOT / 'private/q5/q2.key'
 OPS = {'status': 1, 'lamps': 2, 'bridge': 3, 'radio': 4}
 
 

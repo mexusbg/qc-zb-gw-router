@@ -1,4 +1,4 @@
-/* Router bridge q4, compatible with q2 management and r3 telemetry. */
+/* Router bridge q5, compatible with q2 management and r3 telemetry. */
 #include <stdint.h>
 #ifndef Q2_TEST
 #include "FreeRTOS.h"
@@ -285,6 +285,21 @@ static int transfer(int fd, uint8_t *p, unsigned n, int send_mode)
 
 /* Challenge binds each encrypted request to one TCP connection.
  * Separate per-device keys for request and response. Host supplies nonce. */
+#ifdef Q2_TEST
+#define uxTaskGetStackHighWaterMark(t) 0
+#endif
+static int describe(int ok){
+    char line[256];
+    taskENTER_CRITICAL();
+    memcpy(line,telemetry,sizeof(line));
+    taskEXIT_CRITICAL();
+    device_mutex_lock(RT_DEV_LOCK_FLASH);
+    unsigned slot=current_slot();
+    device_mutex_unlock(RT_DEV_LOCK_FLASH);
+    return snprintf((char*)image,768,
+        "%s QC-WRG1-managed-v1 build=q5 web=3 stack=%u id=%s profile=%u client=%u.%u.%u.%u lamps=%u s1=%u learn=%u candidate=%u format=QC-WRG1-config-v1 up=%u heap=%u slot=%u boot=%u rssi=%d wifi_drops=%u uart_drops=%u accepted=%u auth_errors=%u last=%s fresh=%d %s",
+        ok?"OK":"ERR",(unsigned)uxTaskGetStackHighWaterMark(NULL)*4,self.id,active.state,active.client>>24,(active.client>>16)&255,(active.client>>8)&255,active.client&255,!led_mask,enabled_pin,learn_ticks,candidate,uptime(),(unsigned)xPortGetFreeHeapSize(),slot,boot,rssi,wifi_drops,drops,good,bad,result,fresh(),line);
+}
 static int handle(int fd)
 {
     uint32_t challenge[3]={0x32474351u,boot,++requests};
@@ -345,16 +360,7 @@ static int handle(int fd)
         device_mutex_unlock(RT_DEV_LOCK_FLASH);
         if(ok){enabled_pin=image[0];candidate=0;}
     }
-    char line[256];
-    taskENTER_CRITICAL();
-    memcpy(line,telemetry,sizeof(line));
-    taskEXIT_CRITICAL();
-    device_mutex_lock(RT_DEV_LOCK_FLASH);
-    unsigned slot=current_slot();
-    device_mutex_unlock(RT_DEV_LOCK_FLASH);
-    int len=snprintf((char*)image,768,
-        "%s QC-WRG1-managed-v1 build=q4 id=%s profile=%u lamps=%u s1=%u learn=%u candidate=%u format=QC-WRG1-config-v1 up=%u heap=%u slot=%u boot=%u rssi=%d wifi_drops=%u uart_drops=%u accepted=%u auth_errors=%u last=%s fresh=%d %s",
-        ok?"OK":"ERR",self.id,active.state,!led_mask,enabled_pin,learn_ticks,candidate,uptime(),(unsigned)xPortGetFreeHeapSize(),slot,boot,rssi,wifi_drops,drops,good,bad,result,fresh(),line);
+    int len=describe(ok);
     mbedtls_chachapoly_init(&ctx);
     if(len>0 && len<768 && !mbedtls_chachapoly_setkey(&ctx,reply_key) &&
        !mbedtls_chachapoly_encrypt_and_tag(&ctx,len,header+8,aad,sizeof(aad),image,image,tag)){
@@ -392,6 +398,8 @@ static int open_listener(int port)
 
 
 #include "onboard.h"
+#include "web.h"
+#include "mdns.h"
 static void service_task(void *arg)
 {
     alive();
@@ -413,6 +421,7 @@ static void service_task(void *arg)
     }
     int server=open_listener(ap?80:9443);
     if(server<0){vTaskDelete(NULL);return;}
+    int web=(!ap && web_init())?open_listener(443):-1, dns=-1;
     while(requests!=0xffffffffu){
         struct sockaddr_in addr;
         socklen_t size=sizeof(addr);
@@ -452,10 +461,27 @@ static void service_task(void *arg)
             close(server);dhcps_deinit();wifi_off();
             for(;;){alive();vTaskDelay(MS(1000));}
         }
-        int fd=accept(server,(struct sockaddr*)&addr,&size);
+        int listener=server;
+        if(web>=0 && wifi_up){
+            if(dns==-1)dns=mdns_open();
+            fd_set rd;
+            FD_ZERO(&rd);
+            FD_SET(server,&rd); FD_SET(web,&rd);
+            if(dns>=0)FD_SET(dns,&rd);
+            struct timeval wait={1,0};
+            int max=server>web?server:web;
+            if(dns>max)max=dns;
+            if(select(max+1,&rd,NULL,NULL,&wait)<=0){vTaskDelay(1);continue;}
+            if(dns>=0 && FD_ISSET(dns,&rd))mdns_answer(dns);
+            if(!FD_ISSET(server,&rd)){
+                if(!FD_ISSET(web,&rd))continue;
+                listener=web;
+            }
+        }
+        int fd=accept(listener,(struct sockaddr*)&addr,&size);
         if(fd<0){vTaskDelay(1);continue;}
         /* Allow the maintenance computer only. */
-        if(!ap && addr.sin_addr.s_addr!=htonl(active.client)){
+        if(!ap && listener!=web && addr.sin_addr.s_addr!=htonl(active.client)){
             close(fd);
             vTaskDelay(MS(50));
             continue;
@@ -463,7 +489,7 @@ static void service_task(void *arg)
         int ms=4000;
         setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&ms,sizeof(ms));
         setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&ms,sizeof(ms));
-        int restart=ap ? onboard(fd) : handle(fd);
+        int restart=ap ? onboard(fd) : listener==web ? web_request(fd,addr.sin_addr.s_addr) : handle(fd);
         close(fd);
         if(restart==2){
             close(server);

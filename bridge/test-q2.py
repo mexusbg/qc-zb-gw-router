@@ -11,7 +11,7 @@ import qcgw
 
 out = Path(sys.argv[1]).parent/'test-unit'
 keys = (out/'q2.key').read_bytes()
-provisioned = out/'QC-ZB-GW-WRG1-q4-ota.bin'
+provisioned = out/'QC-ZB-GW-WRG1-q5-ota.bin'
 bridge = qcgw.checked_image('bridge',provisioned,keys)
 radio = qcgw.checked_image('radio', next((base/'artifacts/router-r5').glob('*.gbl')), keys)
 with ExitStack() as stack:

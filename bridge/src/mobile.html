@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zigbee router / QC-GW-01</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b22;color:#eaf1f3;font:16px/1.45 system-ui,sans-serif}
+main{width:min(100%,760px);margin:auto;padding:26px 16px 70px}
+header,summary,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+small,dt,p{color:#adc0c9}small{font-size:12px;letter-spacing:1.7px}h1{font-size:27px;letter-spacing:-.8px;margin:3px 0}
+h2,summary{font-size:18px;margin:0;font-weight:650}summary{cursor:pointer;min-height:32px}summary:after{content:'+'}details[open] summary:after{content:'-'}
+section,article,details{background:#192a34;border:1px solid #30434d;border-radius:16px;padding:17px;margin-top:12px}
+dl{margin:10px 0 0;display:grid;grid-template-columns:1fr auto;gap:7px}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+input,select,button{background:#0f1d25;border:1px solid #425965;color:inherit;font:inherit;border-radius:10px;padding:11px;min-height:46px;max-width:100%}
+input,select{width:100%;margin:5px 0 12px}button{cursor:pointer;font-weight:600}button.primary{color:#082223;background:#72dcc0;border-color:transparent}
+button:disabled{opacity:.5}button.danger{color:#ffb4a1}label{display:block;margin-top:12px}
+output{display:block;margin:10px 0;color:#ffca91;overflow-wrap:anywhere}#stamp{color:#72dcc0;font-size:14px}#stamp.stale{color:#ffb4a1}
+#login{max-width:450px;margin:34px auto}#login button{width:100%}.row{flex-wrap:wrap;margin-top:12px}p{font-size:14px}
+@media(min-width:620px){.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+</style>
+<main><header><div><small>QC-GW-01 &nbsp; / &nbsp; LOCAL</small><h1>Zigbee router</h1></div><button id="lock" hidden>Lock</button></header>
+<div id="stamp">Secure dashboard</div><output id="msg" aria-live="polite"></output>
+<section id="login"><h2>Connect to this router</h2><label>Dashboard password<input type="password" id="pw" autocomplete="current-password"></label>
+<button id="go" class="primary">Connect</button><p>Use the password from your private installation kit. Check the router certificate before signing in.</p></section>
+<div id="pane" hidden><div class="grid"><article><h2>Wi-Fi bridge</h2><dl id="bridge"></dl></article>
+<article><h2>Zigbee mesh</h2><dl id="radio"></dl></article></div>
+<section><h2>Indicators</h2><div class="row"><button id="lamps">Test LEDs</button><button id="led">Mute LEDs</button><button id="refresh">Refresh</button></div>
+<p>Mute lasts until reboot. Radio settings can also suppress the normal indicators.</p></section>
+<details><summary>Firmware updates</summary><p>Use stable power. Choose the correct file from the release kit and paste its SHA-256 from the matching manifest. Keep this page open during installation.</p>
+<label>Target<select id="target"><option value="bridge">WRG1 / OTA .bin</option><option value="radio">TYZS3 / Router .gbl</option></select></label>
+<input aria-label="Firmware" type="file" id="file" accept=".bin,.gbl"><input aria-label="SHA-256" id="hash" placeholder="SHA-256" autocapitalize="off" spellcheck="false">
+<div class="row"><button id="check">Check file</button><button id="install" disabled class="danger">Install</button></div><output id="result"></output></details>
+<details><summary>Wi-Fi settings</summary><p>Use a 2.4 GHz WPA2 network. Keep the existing maintenance computer address for encrypted recovery. A failed DHCP trial rolls back after about two minutes.</p>
+<label>Network name<input id="ssid" maxlength="32" autocapitalize="off"></label>
+<label>Wi-Fi password<input id="wifiPass" type="password" maxlength="63" autocomplete="new-password"></label>
+<label>Maintenance computer IPv4<input id="ip" inputmode="decimal"></label>
+<button id="save">Save and restart</button></details>
+<details><summary>Button and recovery</summary><p id="button"></p>
+<p>To learn S1, wait two seconds after starting, then press three times for half a second each with pauses. Repeat to verify the same input before enabling it. Hold for 10-19 seconds and release to clear Wi-Fi.</p>
+<div class="row"><button id="learn">Learn S1</button><button id="enable" disabled>Enable S1</button><button id="disable">Disable</button></div>
+<p>Reset clears Wi-Fi and the maintenance address. Keep the original setup password. Zigbee pairing is preserved.</p><button id="reset" class="danger">Reset Wi-Fi</button></details></div></main>
+<script>
+const $=id=>document.getElementById(id);
+let secret='',busy=false,b={},checked=false,activity=Date.now();
+function lock(){secret='';$('wifiPass').value=$('pw').value='';location.reload()}
+$('lock').onclick=lock;
+function rows(id,data){
+ const el=$(id);el.replaceChildren();
+ for(const [k,v] of Object.entries(data))for(const tag of ['dt','dd']){
+  const e=document.createElement(tag);e.textContent=tag==='dt'?k:v ?? '-';el.append(e)
+ }
+}
+const age=n=>Math.floor(n/3600)+'h '+Math.floor(n%3600/60)+'m '+n%60+'s';
+function show(text){
+ const parts=text.split(' QCR3 '), parse=s=>Object.fromEntries((s||'').split(' ').filter(x=>x.includes('=')).map(x=>x.split('=')));
+ b=parse(parts[0]);const r=parse(parts[1]);
+ if(!b.build)throw Error('Missing bridge status');
+ $('login').hidden=true;$('lock').hidden=$('pane').hidden=false;
+ $('stamp').textContent='Updated '+new Date().toLocaleTimeString();$('stamp').className='';
+ rows('bridge',{Firmware:b.build,Signal:b.rssi+' dBm',Uptime:age(+b.up),'Free heap':b.heap+' B','Stack reserve':b.stack+' B','Wi-Fi drops':b.wifi_drops,'Serial drops':b.uart_drops,'Boot / slot':b.boot+' / '+(b.slot==='45056'?'A':'B')});
+ rows('radio',b.fresh!=='1'?{Network:'Waiting for radio'}:{Network:r.joined==='1'?'Joined':'Searching',Firmware:r.fw,Uptime:age(+r.up),Channel:r.ch,Power:r.dbm+' dBm',Neighbors:r.neighbors,Children:r.children,Warnings:r.warnings});
+ $('led').textContent=b.lamps==='1'?'Mute LEDs':'Unmute LEDs';
+ $('button').textContent=+b.learn?'Learning...':+b.s1?'S1 enabled / '+b.s1:+b.candidate?'Detected input '+b.candidate:'S1 disabled';
+ $('enable').disabled=!+b.candidate||+b.learn>0;
+ if(!$('ip').value&&b.client)$('ip').value=b.client;
+}
+async function post(path,body='',digest=''){
+ const r=await fetch('/'+path,{method:'POST',headers:{'X-QC-Password':secret,'X-QC-SHA256':digest},body,cache:'no-store'});
+ const t=await r.text();if(!r.ok)throw Error(t||'Request rejected');return t
+}
+async function run(path,body='',quiet=false){
+ if(busy){if(!quiet)$('msg').textContent='Another request is running. Please retry when it finishes.';return}
+ if(!quiet)activity=Date.now();
+ busy=true;
+ const buttons=Array.from(document.querySelectorAll('button:not(:disabled):not(#lock)'));
+ for(const btn of buttons)btn.disabled=true;
+ const upload=path==='check'||path==='install';
+ const note=upload?$('result'):$('msg');
+ if(quiet)$('stamp').textContent='Refreshing...';
+ if(!quiet)note.textContent=upload?'Sending file...':'Connecting...';
+ try{
+  if(upload){
+   const f=$('file').files[0],target=$('target').value,d=$('hash').value.trim().toLowerCase();
+   if(!f||!f.name.endsWith(target==='bridge'?'-ota.bin':'.gbl')||!/^[a-f0-9]{64}$/.test(d))throw Error('Select the matching image and enter its 64-digit checksum.');
+   if(path==='install'&&(!checked||!confirm('Install '+f.name+' now?'))){note.textContent='Cancelled';return}
+   checked=false;$('install').disabled=true;
+   await post(path+'/'+target,f,d);
+   checked=path==='check'&&f===$('file').files[0]&&target===$('target').value&&d===$('hash').value.trim().toLowerCase();
+   $('install').disabled=!checked;
+   note.textContent=path==='check'?'File verified. Nothing written.':'Write complete. Verify the running version after restart.';return
+  }
+  if(path!=='status'){
+   const t=await post(path,body);
+   if(t==='Restarting'){note.textContent='Restarting. Reconnect at the new address if it changes.';return}
+  }
+  show(await post('status'));if(!quiet)note.textContent=path==='status'?'':'Confirmed.';
+ }catch(e){
+  if($('pane').hidden)secret='';
+  $('stamp').className='stale';$('stamp').textContent='Check connection / displayed values may be stale';
+  if(!quiet)note.textContent=path==='install'?e.message+' Verify status before retrying.':e.message
+ }finally{
+  for(const btn of buttons)btn.disabled=false;
+  $('install').disabled=!checked;
+  $('enable').disabled=!+b.candidate||+b.learn>0;
+  busy=false
+ }
+}
+$('go').onclick=()=>{if(busy)return;secret=$('pw').value.trim();$('pw').value='';run('status')};
+$('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
+for(const k of ['lamps','learn','check','install'])$(k).onclick=()=>run(k);
+$('refresh').onclick=()=>run('status');$('led').onclick=()=>run('led',b.lamps==='1'?'0':'1');
+for(const k of ['target','file','hash'])$(k).oninput=()=>{checked=false;$('install').disabled=true};
+$('save').onclick=()=>{if(confirm('Change Wi-Fi and reboot?')){run('wifi',[$('ip').value,$('ssid').value,$('wifiPass').value].join('\n'));$('wifiPass').value=''}};
+$('enable').onclick=()=>{if(confirm('Enable verified input '+b.candidate+'?'))run('pin',new Uint8Array([+b.candidate]))};
+$('disable').onclick=()=>run('pin',new Uint8Array([0]));
+$('reset').onclick=()=>{if(prompt('Type RESET to clear Wi-Fi')==='RESET')run('reset','RESET')};
+setInterval(()=>{if(!secret||busy)return;if(Date.now()-activity>600000)lock();else if(!document.hidden)run('status','',true)},10000);
+</script></html>

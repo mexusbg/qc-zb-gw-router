@@ -102,7 +102,7 @@ static void test_cfg(const char *path){
     strcpy((char*)nor+FAST_PAGE,"LegacyWiFi");strcpy((char*)nor+FAST_PAGE+36,"Password123");
     assert(stage_profile(p)&&finish_trial(0)&&!strcmp(active.ssid,"LegacyWiFi"));
     self.client=0;
-    puts("PASS q4 template, setup HTTP, journal, rollback, migration, reset and S1 learning");
+    puts("PASS q5 template, setup HTTP, journal, rollback, migration, reset and S1 learning");
 }
 int main(int argc,char **argv){
     memset(nor,255,sizeof(nor));
