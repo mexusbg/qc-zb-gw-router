@@ -85,7 +85,18 @@ for cluster in BASIC IDENTIFY; do
     grep -q "^#define ZCL_USING_${cluster}_CLUSTER_SERVER\$" "$autogen/zap-config.h" || fail "no $cluster server cluster"
 done
 
-make -C "$router" -f "$project.Makefile" -j"${BUILD_JOBS:-4}" release ARM_GCC_DIR="$compiler" > "$router.build.log" 2>&1 || {
+# Keep __FILE__ diagnostics reproducible without disclosing local SDK paths.
+mkdir -p "$work/toolchain/bin"
+for tool in "$compiler"/bin/arm-none-eabi-*; do
+    [[ $tool == */arm-none-eabi-gcc ]] || ln -s "$tool" "$work/toolchain/bin/"
+done
+export QCGW_REAL_GCC="$compiler/bin/arm-none-eabi-gcc" QCGW_SOURCE_ROOT="$sdk"
+cat > "$work/toolchain/bin/arm-none-eabi-gcc" <<'GCC'
+#!/usr/bin/env bash
+exec "$QCGW_REAL_GCC" "-ffile-prefix-map=$QCGW_SOURCE_ROOT=/opt/qc-router/toolchains/gecko_sdk-v4.5.1" "$@"
+GCC
+chmod +x "$work/toolchain/bin/arm-none-eabi-gcc"
+make -C "$router" -f "$project.Makefile" -j"${BUILD_JOBS:-4}" release ARM_GCC_DIR="$work/toolchain" > "$router.build.log" 2>&1 || {
     tail -n 40 "$router.build.log" >&2
     exit 1
 }
@@ -117,6 +128,7 @@ LC_ALL=C grep -qaP '\x08QC-ZB-GW\x00' "$output/$name-app.bin" || fail "manufactu
 LC_ALL=C grep -qaP '\x0cTYZS3-router\x00' "$output/$name-app.bin" || fail "model TYZS3-router is not in the image"
 used=$(stat -c %s "$output/$name-app.bin")
 grep -aFq '7.5.2-r5' "$output/$name-app.bin" || fail "wrong router revision"
+if grep -aFq "$sdk" "$output/$name-app.bin"; then fail "local SDK path embedded in application"; fi
 grep -aFq 'rev=4 led=%u wifi=%d fw=r5' "$output/$name-app.bin" || fail "incompatible q3 telemetry"
 for s in emberAfPreCommandReceivedCallback bridge_signal_command; do
     grep -Eq " T $s\$" "$router.symbols" || fail "missing r5 callback $s"
