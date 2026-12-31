@@ -1,0 +1,16 @@
+/private/
+/backups/
+/artifacts/
+/dist/
+node_modules/
+__pycache__/
+*.pyc
+*.bin
+*.gbl
+*.hex
+*.key
+*.elf
+*.sha256
+*.log
+*.zip
+.env*

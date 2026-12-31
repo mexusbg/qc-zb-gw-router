@@ -1,0 +1,53 @@
+4a5,10
+> # From sandeepmistry/rtl8710-openocd at a764880fe093ea5ab16af62df046c1edae191a44
+> # (mirror of bitbucket.org/rebane/rtl8710_openocd), GPLv2, see rtl8710.LICENSE.
+> # Modified for OpenOCD 0.12: dap create / -dap, adapter speed, adapter srst
+> # delay, read_memory / write_memory instead of mem2array / array2mem, and a
+> # bounded rtl8710_flasher_wait.
+> #
+35c41,42
+< target create $_TARGETNAME cortex_m -endian $_ENDIAN -chain-position $_TARGETNAME
+---
+> dap create $_CHIPNAME.dap -chain-position $_TARGETNAME
+> target create $_TARGETNAME cortex_m -endian $_ENDIAN -dap $_CHIPNAME.dap
+39,40c46,47
+< adapter_khz 500
+< adapter_nsrst_delay 100
+---
+> adapter speed 500
+> adapter srst delay 100
+124c131,135
+< 		array2mem rtl8710_flasher_code 32 $rtl8710_flasher_firmware_ptr [array size rtl8710_flasher_code]
+---
+> 		set code {}
+> 		for {set i 0} {$i < [array size rtl8710_flasher_code]} {incr i} {
+> 			lappend code $rtl8710_flasher_code($i)
+> 		}
+> 		write_memory $rtl8710_flasher_firmware_ptr 32 $code
+139,141c150
+< 	set value ""
+< 	mem2array value 32 $reg 1
+< 	return $value(0)
+---
+> 	return [lindex [read_memory $reg 32 1] 0]
+146c155,164
+< 	while {[rtl8710_flasher_mrw [expr {$rtl8710_flasher_buffer + 0x00}]]} { }
+---
+> 	# Bounded (about two minutes): a target reset must not hang OpenOCD mid-write.
+> 	for {set i 0} {$i < 120000} {incr i} {
+> 		if {![rtl8710_flasher_mrw [expr {$rtl8710_flasher_buffer + 0x00}]]} {
+> 			return
+> 		}
+> 		if {$i > 1000} {
+> 			sleep 1
+> 		}
+> 	}
+> 	error "RTL8710 flasher did not finish; the target may have reset"
+314,315c332,335
+< 	set mac ""
+< 	mem2array mac 8 [expr {$rtl8710_flasher_buffer + 0x20}] 6
+---
+> 	set bytes [read_memory [expr {$rtl8710_flasher_buffer + 0x20}] 8 6]
+> 	for {set i 0} {$i < 6} {incr i} {
+> 		set mac($i) [lindex $bytes $i]
+> 	}
